@@ -7,7 +7,7 @@
 из нескольких частей и подсчёт итоговой стоимости.
 
 - Адрес приложения: https://it.adaeff.ru
-- Тестовая учётная запись: `demo@pcforge.ru` / `Demo2026pc`
+- Ссылка подтверждения новой учётной записи выводится в журнале приложения (`docker compose logs app`).
 
 ## Возможности
 - каталог из 30 комплектующих (8 категорий) с фильтрами по категории, бренду, цене, поиском и сортировкой;
@@ -96,13 +96,16 @@ deploy/           блок конфигурации Caddy для домена
 | Метод | Адрес | Описание |
 |---|---|---|
 | GET | `/api/categories` | категории |
-| GET | `/api/components` | список с фильтрами `category`, `brand`, `q`, `min_price`, `max_price`, `sort` |
+| GET | `/api/components` | страница каталога `{items, total}` с фильтрами `category`, `brand`, `q`, `min_price`, `max_price`, `sort`, выборкой по `ids` и пагинацией `limit` / `offset` |
 | GET | `/api/components/{id}` | одно комплектующее (404, если нет) |
 | POST | `/api/auth/register` | регистрация |
 | POST | `/api/auth/login` | вход (cookie сессии) |
-| POST | `/api/auth/logout` | выход |
+| POST | `/api/auth/logout` | выход на всех устройствах |
+| POST | `/api/auth/password` | сменить пароль и завершить все сеансы |
 | GET | `/api/auth/me` | текущий пользователь (401 без входа) |
 | GET / POST | `/api/builds` | мои сборки / сохранить сборку |
+| POST | `/api/builds/check` | проверить совместимость и рассчитать сумму по ID комплектующих |
+| PATCH | `/api/builds/{id}` | переименовать свою сборку |
 | DELETE | `/api/builds/{id}` | удалить свою сборку |
 | POST | `/api/feedback` | сообщение обратной связи |
 

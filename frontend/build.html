@@ -49,6 +49,7 @@
               <tr><td colspan="4" class="empty-slot">Загрузка сборки…</td></tr>
             </tbody>
           </table>
+          <p id="build-status" role="status"></p>
           <p><a href="catalog.html">+ Добавить комплектующие из каталога</a></p>
         </section>
         <aside class="build-summary" aria-labelledby="summary-title">
@@ -56,7 +57,7 @@
           <dl>
             <dt>Позиций</dt><dd id="build-count">0 из 8</dd>
             <dt>Потребление</dt><dd id="build-power">0 Вт</dd>
-            <dt>Итого</dt><dd class="build-total" id="build-total">0 ₽</dd>
+            <dt>Итого</dt><dd class="build-total" id="build-total">—</dd>
             <dt>В валюте</dt><dd id="build-currency"><span class="status-loading">загрузка курса…</span></dd>
           </dl>
           <h3>Проверка совместимости</h3>
@@ -64,7 +65,7 @@
 
           </ul>
           <button class="btn btn-outline" type="button" id="clear-build">Очистить сборку</button>
-          <form id="save-build-form" novalidate>
+          <form id="save-build-form" novalidate hidden>
             <div class="form-field">
               <label for="build-title">Название сборки</label>
               <input type="text" id="build-title" name="title" maxlength="60" placeholder="Например, Игровой ПК 2026">

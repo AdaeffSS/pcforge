@@ -19,11 +19,15 @@ function clearFieldError(input) {
 }
 
 // rules — объект { имяПоля: функция(значение) => текст ошибки или "" }
+function readFieldValue(input) {
+  return input.type === "password" ? input.value : input.value.trim();
+}
+
 function validateForm(form, rules) {
   let firstInvalid = null;
   for (const [name, check] of Object.entries(rules)) {
     const input = form.elements[name];
-    const message = check(input.value.trim());
+    const message = check(readFieldValue(input));
     if (message) {
       showFieldError(input, message);
       firstInvalid = firstInvalid || input;
@@ -42,7 +46,7 @@ function enableLiveValidation(form, rules) {
   form.addEventListener("input", (event) => {
     const check = rules[event.target.name];
     if (check && event.target.closest(".has-error")) {
-      const message = check(event.target.value.trim());
+      const message = check(readFieldValue(event.target));
       if (message) {
         showFieldError(event.target, message);
       } else {

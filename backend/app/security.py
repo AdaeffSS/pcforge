@@ -26,19 +26,32 @@ def verify_password(password: str, password_hash: str) -> bool:
                           password_hash.encode("utf-8"))
 
 
-def create_session(db: sqlite3.Connection, user_id: int) -> str:
+def create_session(db: sqlite3.Connection, user_id: int, password_hash: str) -> str:
     token = secrets.token_urlsafe(32)
     expires_at = datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)
-    db.execute(
-        "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
-        (token, user_id, expires_at.isoformat()),
+    # За время проверки bcrypt пароль мог смениться в другом запросе.
+    cursor = db.execute(
+        """INSERT INTO sessions (token, user_id, expires_at)
+           SELECT ?, id, ? FROM users WHERE id = ? AND password_hash = ? AND is_active = 1""",
+        (token, expires_at.isoformat(), user_id, password_hash),
     )
     db.commit()
+    if cursor.rowcount == 0:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверная почта или пароль")
     return token
 
 
-def delete_session(db: sqlite3.Connection, token: str) -> None:
-    db.execute("DELETE FROM sessions WHERE token = ?", (token,))
+def delete_user_sessions(db: sqlite3.Connection, user_id: int) -> None:
+    db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
+
+def logout_all_sessions(db: sqlite3.Connection, token: str) -> None:
+    db.execute(
+        """DELETE FROM sessions WHERE user_id = (
+               SELECT user_id FROM sessions WHERE token = ? AND expires_at > ?
+           )""",
+        (token, datetime.now(timezone.utc).isoformat()),
+    )
     db.commit()
 
 
@@ -49,9 +62,9 @@ def get_current_user(
     """Зависимость для обработчиков, доступных только после входа."""
     if pcforge_session:
         user = db.execute(
-            """SELECT users.id, users.name, users.email, users.created_at
+            """SELECT users.id, users.name, users.full_name, users.email, users.created_at
                FROM sessions JOIN users ON users.id = sessions.user_id
-               WHERE sessions.token = ? AND sessions.expires_at > ?""",
+               WHERE sessions.token = ? AND sessions.expires_at > ? AND users.is_active = 1""",
             (pcforge_session, datetime.now(timezone.utc).isoformat()),
         ).fetchone()
         if user:

@@ -1,20 +1,23 @@
 """PCForge — серверная часть (FastAPI + SQLite)."""
 import json
 import sqlite3
+import uuid
 from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from .compatibility import check_compatibility
 from .config import COOKIE_SECURE, FRONTEND_DIR, SESSION_DAYS
 from .database import get_db, init_db
-from .schemas import (BuildIn, BuildOut, CategoryOut, ComponentOut, FeedbackIn,
-                      LoginIn, RegisterIn, UserOut)
-from .security import (SESSION_COOKIE, create_session, delete_session,
-                       get_current_user, hash_password, verify_password)
+from .schemas import (BuildCheck, BuildIn, BuildOut, BuildParts, BuildRename, CategoryOut,
+                      ComponentOut, ComponentPage, FeedbackIn, LoginIn, PasswordChangeIn,
+                      RegisterIn, RegisterOut, UserOut)
+from .security import (SESSION_COOKIE, create_session, delete_user_sessions,
+                       get_current_user, hash_password, logout_all_sessions, verify_password)
 
 
 @asynccontextmanager
@@ -67,9 +70,12 @@ def list_categories(db: sqlite3.Connection = Depends(get_db)):
     return [dict(row) for row in rows]
 
 
-@app.get("/api/components", response_model=list[ComponentOut], tags=["Каталог"], summary="Список комплектующих с фильтрами")
+@app.get("/api/components", response_model=ComponentPage, tags=["Каталог"], summary="Список комплектующих с фильтрами")
 def list_components(
-    category: list[str] = Query(default=[]),
+    category: list[str] = Query(default=[], max_length=8),
+    ids: list[int] = Query(default=[], max_length=48),
+    limit: int = Query(default=12, ge=1, le=48),
+    offset: int = Query(default=0, ge=0),
     brand: str | None = None,
     q: str | None = Query(default=None, max_length=50),
     min_price: int | None = Query(default=None, ge=0),
@@ -87,6 +93,10 @@ def list_components(
         marks = ", ".join("?" for _ in category)
         conditions.append(f"categories.slug IN ({marks})")
         params.extend(category)
+    if ids:
+        marks = ", ".join("?" for _ in ids)
+        conditions.append(f"components.id IN ({marks})")
+        params.extend(ids)
     if brand:
         conditions.append("components.brand = ?")
         params.append(brand)
@@ -100,12 +110,13 @@ def list_components(
         conditions.append("components.price <= ?")
         params.append(max_price)
 
-    sql = COMPONENT_SELECT
-    if conditions:
-        sql += " WHERE " + " AND ".join(conditions)
-    sql += " ORDER BY " + SORT_ORDERS[sort]  # только из словаря
-    rows = db.execute(sql, params)
-    return [component_from_row(row) for row in rows]
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    total = db.execute(
+        f"SELECT COUNT(*) FROM ({COMPONENT_SELECT}{where})", params
+    ).fetchone()[0]
+    sql = f"{COMPONENT_SELECT}{where} ORDER BY {SORT_ORDERS[sort]}, components.id LIMIT ? OFFSET ?"
+    rows = db.execute(sql, [*params, limit, offset])
+    return ComponentPage(items=[component_from_row(row) for row in rows], total=total)
 
 
 @app.get("/api/components/{component_id}", response_model=ComponentOut, tags=["Каталог"], summary="Одно комплектующее по id")
@@ -118,46 +129,96 @@ def get_component(component_id: int, db: sqlite3.Connection = Depends(get_db)):
 
 # ---------- Учётные записи ----------
 
-@app.post("/api/auth/register", response_model=UserOut, status_code=201, tags=["Пользователи"], summary="Регистрация")
-def register(data: RegisterIn, response: Response, db: sqlite3.Connection = Depends(get_db)):
+@app.post("/api/auth/register", response_model=RegisterOut, status_code=201, tags=["Пользователи"], summary="Регистрация")
+def register(data: RegisterIn, request: Request, db: sqlite3.Connection = Depends(get_db)):
     email = data.email.lower()
-    exists = db.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone()
-    if exists:
+    full_name = " ".join(data.full_name.split())
+    parts = full_name.split()
+    short_name = parts[1] if len(parts) > 1 else full_name
+    cursor = db.execute(
+        """INSERT INTO users (name, full_name, email, password_hash) VALUES (?, ?, ?, ?)
+           ON CONFLICT(email) DO NOTHING""",
+        (short_name, full_name, email, hash_password(data.password)),
+    )
+    if cursor.rowcount == 0:
+        db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Пользователь с такой почтой уже зарегистрирован")
 
-    cursor = db.execute(
-        "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
-        (data.name.strip(), email, hash_password(data.password)),
-    )
+    code = str(uuid.uuid4())
+    db.execute("INSERT INTO activation_codes (code, user_id) VALUES (?, ?)", (code, cursor.lastrowid))
     db.commit()
-    set_session_cookie(response, create_session(db, cursor.lastrowid))
-    user = db.execute("SELECT id, name, email, created_at FROM users WHERE id = ?",
-                      (cursor.lastrowid,)).fetchone()
-    return dict(user)
+
+    # Письма пока не отправляются: ссылку подтверждения выводим в консоль сервера
+    link = f"{str(request.base_url).rstrip('/')}/api/auth/activate/{code}"
+    print(f"[PCForge] Ссылка для подтверждения аккаунта {email}: {link}", flush=True)
+    return {"email": email, "message": "Аккаунт создан. Перейдите по ссылке подтверждения, чтобы войти."}
+
+
+@app.get("/api/auth/activate/{code}", include_in_schema=False)
+def activate(code: str, db: sqlite3.Connection = Depends(get_db)):
+    """Подтверждение аккаунта по ссылке; после него перенаправляем в кабинет."""
+    try:
+        code = str(uuid.UUID(code, version=4))
+    except ValueError:
+        return RedirectResponse("/account.html?activated=0")
+    row = db.execute("SELECT user_id FROM activation_codes WHERE code = ?", (code,)).fetchone()
+    if row is None:
+        return RedirectResponse("/account.html?activated=0")
+    db.execute("UPDATE users SET is_active = 1 WHERE id = ?", (row["user_id"],))
+    db.execute("DELETE FROM activation_codes WHERE user_id = ?", (row["user_id"],))
+    db.commit()
+    return RedirectResponse("/account.html?activated=1")
 
 
 @app.post("/api/auth/login", response_model=UserOut, tags=["Пользователи"], summary="Вход")
 def login(data: LoginIn, response: Response, db: sqlite3.Connection = Depends(get_db)):
     user = db.execute(
-        "SELECT id, name, email, created_at, password_hash FROM users WHERE email = ?",
+        "SELECT id, name, full_name, email, created_at, password_hash, is_active FROM users WHERE email = ?",
         (data.email.lower(),),
     ).fetchone()
     if user is None or not verify_password(data.password, user["password_hash"]):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверная почта или пароль")
+    if not user["is_active"]:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Аккаунт не подтверждён: перейдите по ссылке подтверждения")
 
-    set_session_cookie(response, create_session(db, user["id"]))
-    return {key: user[key] for key in ("id", "name", "email", "created_at")}
+    set_session_cookie(response, create_session(db, user["id"], user["password_hash"]))
+    return {key: user[key] for key in ("id", "name", "full_name", "email", "created_at")}
 
 
-@app.post("/api/auth/logout", status_code=204, tags=["Пользователи"], summary="Выход")
+@app.post("/api/auth/logout", status_code=204, tags=["Пользователи"], summary="Выход на всех устройствах")
 def logout(
     response: Response,
     pcforge_session: str | None = Cookie(default=None),
     db: sqlite3.Connection = Depends(get_db),
 ):
     if pcforge_session:
-        delete_session(db, pcforge_session)
-    response.delete_cookie(SESSION_COOKIE)
+        logout_all_sessions(db, pcforge_session)
+    response.delete_cookie(SESSION_COOKIE, **SESSION_COOKIE_OPTIONS)
+
+
+@app.post("/api/auth/password", status_code=204, tags=["Пользователи"], summary="Смена пароля")
+def change_password(
+    data: PasswordChangeIn,
+    response: Response,
+    user: sqlite3.Row = Depends(get_current_user),
+    db: sqlite3.Connection = Depends(get_db),
+):
+    current_hash = db.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()[0]
+    if not verify_password(data.current_password, current_hash):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Текущий пароль неверен")
+    if data.current_password == data.new_password:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Новый пароль должен отличаться от текущего")
+
+    cursor = db.execute(
+        "UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?",
+        (hash_password(data.new_password), user["id"], current_hash),
+    )
+    if cursor.rowcount == 0:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Пароль уже изменился. Войдите заново.")
+    delete_user_sessions(db, user["id"])
+    db.commit()
+    response.delete_cookie(SESSION_COOKIE, **SESSION_COOKIE_OPTIONS)
 
 
 @app.get("/api/auth/me", response_model=UserOut, tags=["Пользователи"], summary="Текущий пользователь")
@@ -165,14 +226,15 @@ def me(user: sqlite3.Row = Depends(get_current_user)):
     return dict(user)
 
 
+SESSION_COOKIE_OPTIONS = {"path": "/", "httponly": True, "samesite": "lax", "secure": COOKIE_SECURE}
+
+
 def set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         SESSION_COOKIE,
         token,
         max_age=SESSION_DAYS * 24 * 3600,
-        httponly=True,       # недоступна из JavaScript
-        samesite="lax",
-        secure=COOKIE_SECURE,
+        **SESSION_COOKIE_OPTIONS,
     )
 
 
@@ -200,34 +262,62 @@ def list_my_builds(user: sqlite3.Row = Depends(get_current_user), db: sqlite3.Co
     return [load_build(db, build) for build in builds]
 
 
+def resolve_build_parts(db: sqlite3.Connection, component_ids: list[int]) -> list[ComponentOut]:
+    ids = list(dict.fromkeys(component_ids))
+    placeholders = ", ".join("?" for _ in ids)
+    rows = db.execute(COMPONENT_SELECT + f" WHERE components.id IN ({placeholders})", ids).fetchall()
+    if len(rows) != len(ids):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "В сборке есть несуществующие комплектующие")
+    if len({row["category"] for row in rows}) != len(rows):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "В сборке может быть только одна позиция каждой категории")
+    return [component_from_row(row) for row in rows]
+
+
+@app.post("/api/builds/check", response_model=BuildCheck, tags=["Сборки"], summary="Проверить совместимость")
+def check_build(data: BuildParts, db: sqlite3.Connection = Depends(get_db)):
+    return check_compatibility(resolve_build_parts(db, data.component_ids))
+
+
 @app.post("/api/builds", response_model=BuildOut, status_code=201, tags=["Сборки"], summary="Сохранить сборку")
 def create_build(
     data: BuildIn,
     user: sqlite3.Row = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    ids = list(dict.fromkeys(data.component_ids))  # без повторов
-    placeholders = ", ".join("?" for _ in ids)
-    rows = db.execute(
-        f"SELECT id, price, category_id FROM components WHERE id IN ({placeholders})", ids
-    ).fetchall()
-    if len(rows) != len(ids):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "В сборке есть несуществующие комплектующие")
-    if len({row["category_id"] for row in rows}) != len(rows):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "В сборке может быть только одна позиция каждой категории")
+    components = resolve_build_parts(db, data.component_ids)
+    report = check_compatibility(components)
+    if report.errors:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "; ".join(report.errors))
 
-    total = sum(row["price"] for row in rows)  # сумму считает сервер, а не браузер
     cursor = db.execute(
         "INSERT INTO builds (user_id, title, total_price) VALUES (?, ?, ?)",
-        (user["id"], data.title.strip(), total),
+        (user["id"], data.title, report.total_price),
     )
     db.executemany(
         "INSERT INTO build_items (build_id, component_id) VALUES (?, ?)",
-        [(cursor.lastrowid, component_id) for component_id in ids],
+        [(cursor.lastrowid, item.id) for item in components],
     )
     db.commit()
     build = db.execute("SELECT id, title, total_price, created_at FROM builds WHERE id = ?",
                        (cursor.lastrowid,)).fetchone()
+    return load_build(db, build)
+
+
+@app.patch("/api/builds/{build_id}", response_model=BuildOut, tags=["Сборки"], summary="Переименовать сборку")
+def rename_build(
+    build_id: int,
+    data: BuildRename,
+    user: sqlite3.Row = Depends(get_current_user),
+    db: sqlite3.Connection = Depends(get_db),
+):
+    build = db.execute(
+        """UPDATE builds SET title = ? WHERE id = ? AND user_id = ?
+           RETURNING id, title, total_price, created_at""",
+        (data.title, build_id, user["id"]),
+    ).fetchone()
+    db.commit()
+    if build is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Сборка не найдена")
     return load_build(db, build)
 
 

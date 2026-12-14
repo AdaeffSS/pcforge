@@ -38,33 +38,34 @@
       </nav>
       <h1>Личный кабинет</h1>
       <div id="auth-block" class="auth-layout">
-        <section class="panel" aria-labelledby="login-title">
+        <section class="panel" id="login-panel" aria-labelledby="login-title">
           <h2 id="login-title">Вход</h2>
           <form id="login-form" novalidate>
             <div class="form-field">
-              <label for="login-email">Электронная почта</label>
+              <label for="login-email">Электронная почта <span class="field-hint">указанная при регистрации</span></label>
               <input type="email" id="login-email" name="email" autocomplete="username" required>
               <span class="field-error" aria-live="polite"></span>
             </div>
             <div class="form-field">
-              <label for="login-password">Пароль</label>
+              <label for="login-password">Пароль <span class="field-hint">заданный при регистрации</span></label>
               <input type="password" id="login-password" name="password" autocomplete="current-password" required>
               <span class="field-error" aria-live="polite"></span>
             </div>
             <button class="btn" type="submit">Войти</button>
             <p class="form-result is-error" id="login-result" hidden></p>
           </form>
+          <p class="auth-switch">Ещё нет аккаунта? <button type="button" data-auth-mode="register">Зарегистрироваться</button></p>
         </section>
-        <section class="panel" aria-labelledby="register-title">
+        <section class="panel" id="register-panel" aria-labelledby="register-title" hidden>
           <h2 id="register-title">Регистрация</h2>
           <form id="register-form" novalidate>
             <div class="form-field">
-              <label for="reg-name">Имя</label>
-              <input type="text" id="reg-name" name="name" autocomplete="name" required>
+              <label for="reg-full-name">Фамилия Имя Отчество <span class="field-hint">через пробел, полностью</span></label>
+              <input type="text" id="reg-full-name" name="full_name" autocomplete="name" required>
               <span class="field-error" aria-live="polite"></span>
             </div>
             <div class="form-field">
-              <label for="reg-email">Электронная почта</label>
+              <label for="reg-email">Электронная почта <span class="field-hint">адрес для подтверждения регистрации</span></label>
               <input type="email" id="reg-email" name="email" autocomplete="email" required>
               <span class="field-error" aria-live="polite"></span>
             </div>
@@ -76,14 +77,34 @@
             <button class="btn" type="submit">Зарегистрироваться</button>
             <p class="form-result is-error" id="register-result" hidden></p>
           </form>
+          <p class="auth-switch">Уже есть аккаунт? <button type="button" data-auth-mode="login">Войти</button></p>
         </section>
       </div>
       <div id="profile-block" hidden>
         <section class="panel" aria-labelledby="profile-title">
           <h2 id="profile-title">Профиль</h2>
           <p>Вы вошли как <strong id="profile-name"></strong> (<span id="profile-email"></span>).</p>
+          <p>ФИО: <span id="profile-full-name"></span></p>
           <p>Дата регистрации: <span id="profile-created"></span></p>
-          <button class="btn btn-outline" type="button" id="logout-btn">Выйти</button>
+          <button class="btn btn-outline" type="button" id="logout-btn">Выйти на всех устройствах</button>
+          <p class="form-result is-error" id="logout-result" role="status" hidden></p>
+          <details>
+            <summary>Сменить пароль</summary>
+            <form id="password-form" novalidate>
+              <div class="form-field">
+                <label for="current-password">Текущий пароль</label>
+                <input type="password" id="current-password" name="current_password" autocomplete="current-password" required>
+                <span class="field-error" aria-live="polite"></span>
+              </div>
+              <div class="form-field">
+                <label for="new-password">Новый пароль</label>
+                <input type="password" id="new-password" name="new_password" autocomplete="new-password" required>
+                <span class="field-error" aria-live="polite"></span>
+              </div>
+              <button class="btn" type="submit">Сменить пароль и завершить все сеансы</button>
+              <p class="form-result is-error" id="password-result" role="status" hidden></p>
+            </form>
+          </details>
         </section>
         <section aria-labelledby="my-builds-title">
           <h2 id="my-builds-title">Мои сборки</h2>

@@ -29,4 +29,8 @@ document.addEventListener("click", (event) => {
   }
 });
 
+window.addEventListener("storage", (event) => {
+  if (event.key === BUILD_STORAGE_KEY || event.key === null) updateBuildCounter();
+});
+
 updateBuildCounter();

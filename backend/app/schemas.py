@@ -1,22 +1,34 @@
 """Модели входных и выходных данных (проверяются Pydantic автоматически)."""
-from pydantic import BaseModel, Field, field_validator
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 EMAIL_PATTERN = r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"
 
 
-class RegisterIn(BaseModel):
-    name: str = Field(min_length=2, max_length=50)
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=100)
-    password: str = Field(min_length=8, max_length=64)
+def validate_new_password(value: str) -> str:
+    if value != value.strip():
+        raise ValueError("Уберите пробелы в начале и конце пароля")
+    if not any(ch.isalpha() for ch in value) or not any(ch.isdecimal() for ch in value):
+        raise ValueError("Пароль должен содержать буквы и цифры")
+    if len(value.encode("utf-8")) > 72:  # ограничение bcrypt
+        raise ValueError("Пароль слишком длинный")
+    return value
 
-    @field_validator("password")
-    @classmethod
-    def password_is_strong(cls, value: str) -> str:
-        if not any(ch.isalpha() for ch in value) or not any(ch.isdigit() for ch in value):
-            raise ValueError("Пароль должен содержать буквы и цифры")
-        if len(value.encode("utf-8")) > 72:  # ограничение алгоритма bcrypt
-            raise ValueError("Пароль слишком длинный")
-        return value
+
+NewPassword = Annotated[str, Field(min_length=8, max_length=64), AfterValidator(validate_new_password)]
+BuildTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]
+
+
+class RegisterIn(BaseModel):
+    full_name: str = Field(min_length=5, max_length=150)
+    email: str = Field(pattern=EMAIL_PATTERN, max_length=100)
+    password: NewPassword
+
+
+class RegisterOut(BaseModel):
+    email: str
+    message: str
 
 
 class LoginIn(BaseModel):
@@ -24,9 +36,15 @@ class LoginIn(BaseModel):
     password: str = Field(max_length=64)
 
 
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=64)
+    new_password: NewPassword
+
+
 class UserOut(BaseModel):
     id: int
     name: str
+    full_name: str | None = None
     email: str
     created_at: str
 
@@ -52,9 +70,28 @@ class ComponentOut(BaseModel):
     gpu_length: int | None
 
 
-class BuildIn(BaseModel):
-    title: str = Field(min_length=2, max_length=60)
+class ComponentPage(BaseModel):
+    items: list[ComponentOut]
+    total: int
+
+
+class BuildParts(BaseModel):
     component_ids: list[int] = Field(min_length=1, max_length=8)
+
+
+class BuildIn(BuildParts):
+    title: BuildTitle
+
+
+class BuildRename(BaseModel):
+    title: BuildTitle
+
+
+class BuildCheck(BaseModel):
+    total_price: int
+    power: int
+    errors: list[str]
+    warnings: list[str]
 
 
 class BuildItemOut(BaseModel):

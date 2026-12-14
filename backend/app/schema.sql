@@ -5,9 +5,18 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS users (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     name          TEXT    NOT NULL,
+    full_name     TEXT,
+    is_active     INTEGER NOT NULL DEFAULT 0,
     email         TEXT    NOT NULL UNIQUE,
     password_hash TEXT    NOT NULL,
     created_at    TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Коды подтверждения почты (UUID v4), которые вшиваются в ссылку активации
+CREATE TABLE IF NOT EXISTS activation_codes (
+    code       TEXT    PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS sessions (

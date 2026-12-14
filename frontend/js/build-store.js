@@ -16,7 +16,13 @@ const BUILD_SLOTS = [
 
 function loadBuild() {
   try {
-    return JSON.parse(localStorage.getItem(BUILD_STORAGE_KEY)) || {};
+    const build = JSON.parse(localStorage.getItem(BUILD_STORAGE_KEY));
+    if (!build || typeof build !== "object" || Array.isArray(build)) return {};
+    return Object.fromEntries(BUILD_SLOTS.flatMap(({ category }) => {
+      const item = build[category];
+      const id = Number(item?.id);
+      return Number.isSafeInteger(id) && id > 0 ? [[category, { ...item, id }]] : [];
+    }));
   } catch (error) {
     return {};
   }
@@ -35,14 +41,13 @@ function addToBuild(item) {
   return replaced;
 }
 
-function removeFromBuild(category) {
-  const build = loadBuild();
-  delete build[category];
-  saveBuild(build);
+function clearBuild() {
+  localStorage.removeItem(BUILD_STORAGE_KEY);
 }
 
-function clearBuild() {
-  saveBuild({});
+async function fetchBuildByIds(ids) {
+  const components = await fetchComponentsByIds(ids);
+  return Object.fromEntries(components.map((component) => [component.category, itemFromApi(component)]));
 }
 
 function countBuildItems(build) {

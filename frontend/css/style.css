@@ -375,6 +375,14 @@ section + section {
   margin-bottom: 6px;
 }
 
+.filters .btn {
+  width: 100%;
+}
+
+.filters .btn + .btn {
+  margin-top: 8px;
+}
+
 .check-list {
   display: flex;
   flex-direction: column;
@@ -403,6 +411,10 @@ section + section {
   text-align: center;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 /* ----- Формы ----- */
 label {
   display: block;
@@ -429,8 +441,42 @@ textarea {
   font: inherit;
 }
 
+select {
+  padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%239aa7b4' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+}
+
 input[type="checkbox"] {
-  width: auto;
+  width: 18px;
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0;
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  cursor: pointer;
+  appearance: none;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+input[type="checkbox"]:hover {
+  border-color: var(--accent);
+}
+
+input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
 }
 
 textarea {
@@ -484,9 +530,17 @@ textarea {
 }
 
 .product-image {
+  justify-self: start;
+  max-width: 100%;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
+}
+
+.product-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }
 
 .product-buy {
@@ -506,6 +560,7 @@ textarea {
 }
 
 .currency-box {
+  margin-top: 16px;
   color: var(--muted);
   font-size: 0.95rem;
 }
@@ -658,6 +713,10 @@ summary {
   gap: 32px;
 }
 
+.contacts-layout > section + section {
+  margin: 0;
+}
+
 .contact-info {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -689,9 +748,45 @@ summary {
 
 /* ----- Личный кабинет ----- */
 .auth-layout {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 32px;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.auth-layout section + section {
+  margin-top: 0;
+}
+
+.auth-layout form {
+  display: flex;
+  flex-direction: column;
+}
+
+.auth-layout .form-field {
+  margin-bottom: 4px;
+}
+
+.auth-layout .field-error {
+  min-height: 1em;
+  margin-top: 2px;
+}
+
+.auth-layout .btn[type="submit"] {
+  margin-top: 8px;
+}
+
+.auth-switch {
+  margin: 16px 0 0;
+  text-align: center;
+}
+
+.auth-switch button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent, inherit);
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .panel {
@@ -755,12 +850,15 @@ summary {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
+  align-items: center;
   gap: 12px;
   padding-top: 20px;
   padding-bottom: 20px;
 }
 
+.site-footer p,
 .site-footer address {
+  margin: 0;
   font-style: normal;
 }
 
@@ -770,8 +868,7 @@ summary {
   .build-layout,
   .product,
   .hero,
-  .contacts-layout,
-  .auth-layout {
+  .contacts-layout {
     grid-template-columns: minmax(0, 1fr);
   }
 

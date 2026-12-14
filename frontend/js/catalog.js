@@ -5,6 +5,8 @@ const sortSelect = document.getElementById("sort");
 const list = document.getElementById("catalog-list");
 const foundCount = document.getElementById("found-count");
 const priceError = document.getElementById("price-error");
+const moreButton = document.getElementById("catalog-more");
+const catalogStatus = document.getElementById("catalog-status");
 
 function readFilters() {
   const data = new FormData(filterForm);
@@ -40,39 +42,57 @@ function buildQuery(filters) {
   if (filters.priceMin !== null) params.set("min_price", filters.priceMin);
   if (filters.priceMax !== null) params.set("max_price", filters.priceMax);
   params.set("sort", sortSelect.value);
-  return params.toString();
+  return params;
 }
 
 let lastRequest = 0;
+let loadedCount = 0;
+let loadedQuery = "";
 
-async function loadCatalog() {
+async function loadCatalog(append = false) {
   const filters = readFilters();
+  const query = buildQuery(filters);
+  if (append && query.toString() !== loadedQuery) return loadCatalog();
+  const requestNumber = ++lastRequest;
+  if (!append) {
+    list.replaceChildren();
+    foundCount.textContent = "…";
+    moreButton.hidden = true;
+    loadedCount = 0;
+  }
+  catalogStatus.textContent = "";
   if (!validatePrice(filters)) {
+    foundCount.textContent = "—";
+    list.removeAttribute("aria-busy");
+    moreButton.hidden = true;
     return;
   }
-  const requestNumber = ++lastRequest;
   list.setAttribute("aria-busy", "true");
-  foundCount.textContent = "…";
+  moreButton.disabled = true;
   try {
-    const components = await apiRequest(`/api/components?${buildQuery(filters)}`);
-    if (requestNumber !== lastRequest) return; // пришёл ответ на устаревший запрос
-    foundCount.textContent = components.length;
-    if (components.length === 0) {
-      list.innerHTML = '<p class="catalog-empty">Ничего не найдено. Измените условия фильтра.</p>';
-    } else {
-      list.replaceChildren(...components.map(createCard));
-    }
+    const filterQuery = query.toString();
+    query.set("offset", loadedCount);
+    const { items, total } = await apiRequest(`/api/components?${query}`);
+    if (requestNumber !== lastRequest) return;
+    list.append(...items.map(createCard));
+    loadedQuery = filterQuery;
+    loadedCount += items.length;
+    foundCount.textContent = total;
+    moreButton.hidden = items.length === 0 || loadedCount >= total;
+    if (total === 0) catalogStatus.textContent = "Ничего не найдено. Измените условия фильтра.";
   } catch (error) {
-    foundCount.textContent = "0";
-    list.innerHTML = "";
-    const message = document.createElement("p");
-    message.className = "catalog-empty status-error";
-    message.textContent = `Не удалось загрузить каталог: ${error.message}`;
-    list.append(message);
+    if (requestNumber !== lastRequest) return;
+    if (!append) foundCount.textContent = "—";
+    catalogStatus.textContent = `Не удалось загрузить каталог: ${error.message}`;
   } finally {
-    list.removeAttribute("aria-busy");
+    if (requestNumber === lastRequest) {
+      list.removeAttribute("aria-busy");
+      moreButton.disabled = false;
+    }
   }
 }
+
+moreButton.addEventListener("click", () => loadCatalog(true));
 
 let searchTimer = null;
 
@@ -93,7 +113,7 @@ filterForm.addEventListener("input", (event) => {
 filterForm.addEventListener("reset", () => {
   setTimeout(loadCatalog); // поля очищаются после события reset
 });
-sortSelect.addEventListener("change", loadCatalog);
+sortSelect.addEventListener("change", () => loadCatalog());
 
 const presetCategory = new URLSearchParams(location.search).get("category");
 if (presetCategory) {

@@ -45,3 +45,12 @@ function itemFromApi(component) {
     gpuLength: component.gpu_length,
   };
 }
+
+
+async function fetchComponentsByIds(ids) {
+  if (!ids.length) return [];
+  const query = new URLSearchParams();
+  ids.forEach((id) => query.append("ids", id));
+  const { items } = await apiRequest(`/api/components?${query}`);
+  return items;
+}

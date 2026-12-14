@@ -35,6 +35,14 @@ def init_db() -> None:
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
     with get_connection() as connection:
         connection.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        # миграция: в уже созданной базе нет колонки full_name
+        columns = [row["name"] for row in connection.execute("PRAGMA table_info(users)")]
+        if "full_name" not in columns:
+            connection.execute("ALTER TABLE users ADD COLUMN full_name TEXT")
+        # миграция: уже существующие пользователи считаются подтверждёнными
+        if "is_active" not in columns:
+            connection.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 0")
+            connection.execute("UPDATE users SET is_active = 1")
         has_data = connection.execute("SELECT COUNT(*) FROM components").fetchone()[0]
         if not has_data:
             seed(connection)

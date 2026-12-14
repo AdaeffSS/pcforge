@@ -5,10 +5,13 @@ const popularList = document.getElementById("popular-list");
 
 async function loadPopular() {
   try {
-    const components = await apiRequest("/api/components");
+    const [components, { total }] = await Promise.all([
+      fetchComponentsByIds(POPULAR_IDS),
+      apiRequest("/api/components?limit=1"),
+    ]);
     const popular = POPULAR_IDS.map((id) => components.find((item) => item.id === id)).filter(Boolean);
     popularList.replaceChildren(...popular.map(createCard));
-    document.getElementById("catalog-size").textContent = components.length;
+    document.getElementById("catalog-size").textContent = total;
   } catch (error) {
     popularList.innerHTML = "";
     const message = document.createElement("p");

@@ -8,6 +8,15 @@ const countElement = document.getElementById("build-count");
 const powerElement = document.getElementById("build-power");
 const currencyElement = document.getElementById("build-currency");
 const checksList = document.getElementById("build-checks");
+const buildStatus = document.getElementById("build-status");
+const saveForm = document.getElementById("save-build-form");
+const saveResult = document.getElementById("save-build-result");
+const saveButton = saveForm.querySelector('button[type="submit"]');
+const saveRules = { title: requiredText("Название сборки", 2) };
+let build = {};
+let loadVersion = 0;
+let pricesVerified = false;
+let saving = false;
 
 function createSlotRow(slot, item) {
   const row = document.createElement("tr");
@@ -41,7 +50,8 @@ function createSlotRow(slot, item) {
   removeButton.textContent = "Убрать";
   removeButton.setAttribute("aria-label", `Убрать из сборки: ${item.name}`);
   removeButton.addEventListener("click", () => {
-    removeFromBuild(slot.category);
+    delete build[slot.category];
+    saveBuild(build);
     renderBuild();
   });
   actionCell.append(removeButton);
@@ -50,13 +60,23 @@ function createSlotRow(slot, item) {
   return row;
 }
 
+function motherboardFitsCase(caseFormFactor, boardFormFactor) {
+  return caseFormFactor === "ATX" || boardFormFactor === "mATX";
+}
+
+function systemPower(cpuPower, gpuPower, hasAnyPart) {
+  return hasAnyPart ? (cpuPower ?? 0) + (gpuPower ?? 0) + BASE_SYSTEM_POWER : 0;
+}
+
+function psuStatus(cpuPower, gpuPower, hasAnyPart, psuPower) {
+  const need = systemPower(cpuPower, gpuPower, hasAnyPart);
+  if (psuPower < need) return "error";
+  if (psuPower * 10 < need * 13) return "warn";
+  return "ok";
+}
+
 function estimatePower(build) {
-  if (countBuildItems(build) === 0) {
-    return 0;
-  }
-  const cpuPower = build.cpu ? build.cpu.power : 0;
-  const gpuPower = build.gpu ? build.gpu.power : 0;
-  return cpuPower + gpuPower + BASE_SYSTEM_POWER;
+  return systemPower(build.cpu?.power, build.gpu?.power, countBuildItems(build) > 0);
 }
 
 // Возвращает список проверок: { level: "ok" | "warn" | "error", text }
@@ -65,42 +85,43 @@ function checkCompatibility(build) {
   const { cpu, motherboard, ram, gpu, psu, cooler } = build;
   const pcCase = build.case;
 
-  if (cpu && motherboard) {
+  if (cpu?.socket && motherboard?.socket) {
     checks.push(cpu.socket === motherboard.socket
       ? { level: "ok", text: `Сокет совпадает: ${cpu.socket}` }
       : { level: "error",
           text: `Сокет не совпадает: ${cpu.socket} и ` +
                 `${motherboard.socket}` });
   }
-  if (ram && motherboard) {
+  if (ram?.ramType && motherboard?.ramType) {
     checks.push(ram.ramType === motherboard.ramType
       ? { level: "ok", text: `Тип памяти: ${ram.ramType}` }
       : { level: "error",
           text: `Плата поддерживает ${motherboard.ramType}, ` +
                 `а выбрана память ${ram.ramType}` });
   }
-  if (motherboard && pcCase) {
-    const fits = pcCase.formFactor === "ATX" || motherboard.formFactor === "mATX";
+  if (motherboard?.formFactor && pcCase?.formFactor) {
+    const fits = motherboardFitsCase(pcCase.formFactor, motherboard.formFactor);
     checks.push(fits
       ? { level: "ok", text: `Плата ${motherboard.formFactor} помещается в корпус ${pcCase.formFactor}` }
       : { level: "error", text: `Плата ${motherboard.formFactor} не поместится в корпус ${pcCase.formFactor}` });
   }
-  if (gpu && pcCase) {
+  if (gpu?.gpuLength != null && pcCase?.gpuLength != null) {
     checks.push(gpu.gpuLength <= pcCase.gpuLength
       ? { level: "ok", text: `Видеокарта ${gpu.gpuLength} мм помещается в корпус (до ${pcCase.gpuLength} мм)` }
       : { level: "error", text: `Видеокарта ${gpu.gpuLength} мм длиннее допустимых ${pcCase.gpuLength} мм` });
   }
-  if (psu) {
+  if (psu?.power != null) {
     const need = estimatePower(build);
-    if (psu.power < need) {
+    const level = psuStatus(cpu?.power, gpu?.power, true, psu.power);
+    if (level === "error") {
       checks.push({ level: "error", text: `Блок питания ${psu.power} Вт слабее потребления ≈ ${need} Вт` });
-    } else if (psu.power < need * 1.3) {
+    } else if (level === "warn") {
       checks.push({ level: "warn", text: `Блок питания ${psu.power} Вт — запас меньше 30 % (нужно ≈ ${need} Вт)` });
     } else {
       checks.push({ level: "ok", text: `Блок питания ${psu.power} Вт при потреблении ≈ ${need} Вт` });
     }
   }
-  if (cpu && cooler) {
+  if (cpu?.power != null && cooler?.power != null) {
     checks.push(cooler.power >= cpu.power
       ? { level: "ok", text: `Кулер рассеивает до ${cooler.power} Вт — хватит для процессора` }
       : { level: "warn", text: `Кулер (${cooler.power} Вт) слабее тепловыделения процессора (${cpu.power} Вт)` });
@@ -125,41 +146,68 @@ function renderChecks(checks) {
 }
 
 function renderBuild() {
-  const build = loadBuild();
   rowsContainer.replaceChildren(...BUILD_SLOTS.map((slot) => createSlotRow(slot, build[slot.category])));
 
   const total = Object.values(build).reduce((sum, item) => sum + item.price, 0);
-  totalElement.textContent = formatRub(total);
-  countElement.textContent = `${countBuildItems(build)} из ${BUILD_SLOTS.length}`;
-  powerElement.textContent = `≈ ${estimatePower(build)} Вт`;
-  renderChecks(checkCompatibility(build));
+  totalElement.textContent = pricesVerified ? formatRub(total) : "—";
+  countElement.textContent = pricesVerified ? `${countBuildItems(build)} из ${BUILD_SLOTS.length}` : "—";
+  powerElement.textContent = pricesVerified ? `≈ ${estimatePower(build)} Вт` : "—";
+  renderChecks(pricesVerified ? checkCompatibility(build) : []);
 
-  if (total > 0) {
-    renderCurrency(currencyElement, total);
+  if (pricesVerified && total > 0) {
+    const rateText = document.createElement("span");
+    currencyElement.replaceChildren(rateText);
+    renderCurrency(rateText, total);
   } else {
-    currencyElement.className = "";
     currencyElement.textContent = "—";
   }
+  saveButton.disabled = saving || !pricesVerified;
   updateBuildCounter();
+}
+
+async function refreshBuild() {
+  const version = ++loadVersion;
+  const ids = [...new Set(Object.values(loadBuild()).map((item) => item.id))];
+  build = {};
+  pricesVerified = false;
+  buildStatus.textContent = ids.length ? "Проверяем цены по каталогу…" : "";
+  renderBuild();
+  try {
+    const verified = await fetchBuildByIds(ids);
+    if (version !== loadVersion) return;
+    if (Object.keys(verified).length !== ids.length) {
+      buildStatus.textContent = "Позиции, которых больше нет в каталоге, исключены из сборки.";
+    } else {
+      buildStatus.textContent = "";
+    }
+    build = verified;
+    pricesVerified = true;
+  } catch (error) {
+    if (version !== loadVersion) return;
+    buildStatus.textContent = `Не удалось сверить цены. Обновите страницу для повторной попытки. ${error.message}`;
+  }
+  renderBuild();
 }
 
 document.getElementById("clear-build").addEventListener("click", () => {
   clearBuild();
-  renderBuild();
+  refreshBuild();
 });
 
-renderBuild();
+window.addEventListener("storage", (event) => {
+  if (event.key === BUILD_STORAGE_KEY || event.key === null) refreshBuild();
+});
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) refreshBuild();
+});
 
-// ---------- Сохранение сборки в личном кабинете ----------
-
-const saveForm = document.getElementById("save-build-form");
-const saveResult = document.getElementById("save-build-result");
-const saveRules = { title: requiredText("Название сборки", 2) };
+refreshBuild();
+apiRequest("/api/auth/me").then(() => { saveForm.hidden = false; }).catch(() => null);
 
 saveForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (saving || !pricesVerified) return;
   saveResult.hidden = true;
-  const build = loadBuild();
   if (countBuildItems(build) === 0) {
     saveResult.className = "form-result is-error";
     saveResult.textContent = "Сборка пуста — добавьте комплектующие из каталога.";
@@ -169,6 +217,15 @@ saveForm.addEventListener("submit", async (event) => {
   if (!validateForm(saveForm, saveRules)) {
     return;
   }
+  const errors = checkCompatibility(build).filter((check) => check.level === "error");
+  if (errors.length) {
+    saveResult.className = "form-result is-error";
+    saveResult.textContent = `Исправьте несовместимость перед сохранением. ${errors.map((error) => error.text).join(". ")}`;
+    saveResult.hidden = false;
+    return;
+  }
+  saving = true;
+  saveButton.disabled = true;
   try {
     const saved = await apiRequest("/api/builds", {
       method: "POST",
@@ -188,6 +245,9 @@ saveForm.addEventListener("submit", async (event) => {
     } else {
       saveResult.textContent = error.message;
     }
+  } finally {
+    saving = false;
+    saveButton.disabled = !pricesVerified;
   }
   saveResult.hidden = false;
 });

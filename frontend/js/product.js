@@ -30,10 +30,10 @@ function renderProduct(component) {
         <div class="product-buy">
           <span class="price">${formatRub(component.price)}</span>
           <button class="btn" type="button" data-add-to-build="${component.id}">Добавить в сборку</button>
-          <p class="currency-box" id="currency-box"></p>
         </div>
         <h2>Характеристики</h2>
         <table class="spec-table"><tbody></tbody></table>
+        <p class="currency-box" id="currency-box"></p>
       </div>
     </article>`;
 
